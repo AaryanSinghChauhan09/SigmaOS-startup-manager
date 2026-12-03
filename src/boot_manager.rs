@@ -1,7 +1,7 @@
 //! Startup Manager
 //!
 //! System startup and boot management SigmaOS-native component's startup applications
-//! and Omarchy's boot utilities, managing boot services and startup programs.
+//! and SigmaOS's boot utilities, managing boot services and startup programs.
 
 use std::collections::HashMap;
 
