@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 // Instant not in no_std
 
-/// Startup item classification (inspired by Sysinternals Autoruns)
+/// Startup item classification (SigmaOS-native component
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartupType {
     Logon,
@@ -368,7 +368,7 @@ impl OpenRcDependencyGraph {
     }
 }
 
-/// Arch Linux `systemd-analyze` Boot Telemetry Diagnostic Tracker
+/// SigmaOS `systemd-analyze` Boot Telemetry Diagnostic Tracker
 pub struct SystemdAnalyzeTelemetry {
     pub kernel_time_ms: u64,
     pub initrd_time_ms: u64,
