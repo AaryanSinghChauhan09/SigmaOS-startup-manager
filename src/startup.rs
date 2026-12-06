@@ -7,9 +7,6 @@ use std::vec::Vec;
 // SigmaOS Startup Optimizer
 // OOP-based startup process optimization with dependency analysis
 
-#[cfg(test)]
-use std::collections::BTreeMap;
-
 // Instant not in no_std
 
 /// Startup item classification (SigmaOS-native component
@@ -163,13 +160,14 @@ impl StartupOptimizationStrategy for DependencyBasedOptimizer {
 
         // Delay low-priority services
         for service in services.iter_mut() {
-            if service.enabled && service.priority == ServicePriority::Low {
-                if service.estimated_startup_time_ms > self.delay_threshold_ms {
-                    let _original_delay = service.delay_seconds;
-                    service.delay_seconds = 5; // Delay by 5 seconds
-                    time_saved += service.estimated_startup_time_ms;
-                    services_delayed.push(service.name.clone());
-                }
+            if service.enabled
+                && service.priority == ServicePriority::Low
+                && service.estimated_startup_time_ms > self.delay_threshold_ms
+            {
+                let _original_delay = service.delay_seconds;
+                service.delay_seconds = 5; // Delay by 5 seconds
+                time_saved += service.estimated_startup_time_ms;
+                services_delayed.push(service.name.clone());
             }
         }
 
@@ -346,6 +344,12 @@ impl InitStageBootProfiler {
     }
 }
 
+impl Default for InitStageBootProfiler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Alpine Linux OpenRC Parallel Dependency Graph Resolver
 pub struct OpenRcDependencyGraph {
     pub services: Vec<String>,
@@ -365,6 +369,12 @@ impl OpenRcDependencyGraph {
     pub fn resolve_parallel_runlevels(&self) -> Vec<Vec<String>> {
         // Simplified parallel execution batching
         vec![self.services.clone()]
+    }
+}
+
+impl Default for OpenRcDependencyGraph {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -421,6 +431,12 @@ impl AdvancedStartupOptimizer {
         } else {
             SolutoCategory::Delayable
         }
+    }
+}
+
+impl Default for AdvancedStartupOptimizer {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

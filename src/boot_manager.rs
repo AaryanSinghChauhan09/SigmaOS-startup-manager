@@ -14,7 +14,7 @@ pub enum StartupType {
 }
 
 impl StartupType {
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "auto" => Some(StartupType::Auto),
             "manual" => Some(StartupType::Manual),
@@ -282,8 +282,8 @@ mod tests {
 
     #[test]
     fn test_startup_type_from_str() {
-        assert_eq!(StartupType::from_str("auto"), Some(StartupType::Auto));
-        assert_eq!(StartupType::from_str("manual"), Some(StartupType::Manual));
+        assert_eq!(StartupType::parse("auto"), Some(StartupType::Auto));
+        assert_eq!(StartupType::parse("manual"), Some(StartupType::Manual));
     }
 
     #[test]
@@ -339,7 +339,7 @@ mod tests {
     fn test_simulate_startup() {
         let manager = BootManager::new();
         let sequence = manager.simulate_startup();
-        assert!(sequence.len() > 0);
+        assert!(!sequence.is_empty());
     }
 
     #[test]
