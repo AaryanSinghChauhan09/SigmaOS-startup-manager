@@ -1,247 +1,166 @@
-#![forbid(unsafe_code)]
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-startup-manager: startup manager component model.
+//! SigmaOS-startup-manager — XDG autostart inventory and audit.
 //!
-//! Real implementation: managers, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Parses .desktop files from /etc/xdg/autostart and
+//! ~/.config/autostart; user entries override system ones by name.
+//! Reports enabled/disabled state, OnlyShowIn/NotShowIn fit, and
+//! hidden (NoDisplay) entries.
 
 use std::collections::BTreeMap;
-use std::fmt;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Manager {
-    pub id: String,
+#[derive(Debug, Clone, PartialEq)]
+pub struct AutostartEntry {
+    pub id: String, // file stem
     pub name: String,
-    pub kind: String,
-    pub detail: String,
+    pub exec: String,
+    pub source: PathBuf,           // which dir it came from
+    pub user_override: bool,       // present in user dir
+    pub hidden: bool,              // Hidden=true
+    pub enabled_key: Option<bool>, // X-GNOME-Autostart-enabled
+    pub delay: Option<u32>,        // X-GNOME-Autostart-Delay
+    pub only_show_in: Vec<String>,
+    pub not_show_in: Vec<String>,
+    pub no_display: bool,
+    pub try_exec: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
-}
-
-#[derive(Debug)]
-pub enum StartupManagerError {
-    EmptyManagerName,
-    DuplicateManager(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
-}
-
-impl fmt::Display for StartupManagerError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyManagerName => write!(f, "manager name must not be empty"),
-            Self::DuplicateManager(id) => write!(f, "duplicate manager {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
+fn parse_desktop(path: &Path) -> Option<AutostartEntry> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut e = AutostartEntry {
+        id: path.file_stem()?.to_string_lossy().to_string(),
+        name: String::new(),
+        exec: String::new(),
+        source: path.to_path_buf(),
+        user_override: false,
+        hidden: false,
+        enabled_key: None,
+        delay: None,
+        only_show_in: vec![],
+        not_show_in: vec![],
+        no_display: false,
+        try_exec: String::new(),
+    };
+    for raw in text.lines() {
+        let l = raw.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
         }
-    }
-}
-
-impl std::error::Error for StartupManagerError {}
-
-pub struct StartupManager {
-    pub name: String,
-    managers: BTreeMap<String, Manager>,
-    events: BTreeMap<String, Event>,
-}
-
-impl StartupManager {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            managers: BTreeMap::new(),
-            events: BTreeMap::new(),
-        }
-    }
-
-    pub fn add_manager(&mut self, item: Manager) -> Result<(), StartupManagerError> {
-        if item.name.trim().is_empty() {
-            return Err(StartupManagerError::EmptyManagerName);
-        }
-        let id = item.id.clone();
-        if self.managers.contains_key(&id) {
-            return Err(StartupManagerError::DuplicateManager(id.clone()));
-        }
-        self.managers.insert(id, item);
-        Ok(())
-    }
-
-    pub fn manager_count(&self) -> usize {
-        self.managers.len()
-    }
-
-    pub fn get_manager(&self, id: &str) -> Option<&Manager> {
-        self.managers.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), StartupManagerError> {
-        if event.subject.trim().is_empty() {
-            return Err(StartupManagerError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn managers(&self) -> impl Iterator<Item = &Manager> {
-        self.managers.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.managers.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, StartupManagerError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(StartupManagerError::Io(e)),
+        let Some((k, v)) = l.split_once('=') else {
+            continue;
         };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || StartupManagerError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_manager(Manager {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
-                }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
-                }
-                _ => return Err(bad()),
+        match k.trim() {
+            "Name" => e.name = v.trim().to_string(),
+            "Exec" => e.exec = v.trim().to_string(),
+            "TryExec" => e.try_exec = v.trim().to_string(),
+            "Hidden" => e.hidden = v.trim() == "true",
+            "NoDisplay" => e.no_display = v.trim() == "true",
+            "X-GNOME-Autostart-enabled" => e.enabled_key = Some(v.trim() == "true"),
+            "X-GNOME-Autostart-Delay" => e.delay = v.trim().parse().ok(),
+            "OnlyShowIn" => {
+                e.only_show_in = v
+                    .split(';')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            }
+            "NotShowIn" => {
+                e.not_show_in = v
+                    .split(';')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            }
+            _ => {}
+        }
+    }
+    if e.name.is_empty() {
+        e.name = e.id.clone();
+    }
+    Some(e)
+}
+
+/// Load merged autostart set: user dir overrides system dir by id.
+pub fn load(dirs: &[PathBuf]) -> BTreeMap<String, AutostartEntry> {
+    let mut map: BTreeMap<String, AutostartEntry> = BTreeMap::new();
+    // system dirs first, user dirs later (later overrides)
+    for d in dirs {
+        let is_user = d.to_string_lossy().contains(".config");
+        let Ok(rd) = std::fs::read_dir(d) else {
+            continue;
+        };
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("desktop") {
+                continue;
+            }
+            if let Some(mut e) = parse_desktop(&p) {
+                e.user_override = is_user;
+                map.insert(e.id.clone(), e);
             }
         }
-        Ok(store)
     }
+    map
+}
+
+/// Would this entry run in the given desktop session?
+pub fn applies_to(e: &AutostartEntry, desktop: &str) -> bool {
+    if e.hidden || e.enabled_key == Some(false) {
+        return false;
+    }
+    if !e.only_show_in.is_empty()
+        && !e
+            .only_show_in
+            .iter()
+            .any(|d| d.eq_ignore_ascii_case(desktop))
+    {
+        return false;
+    }
+    !e.not_show_in
+        .iter()
+        .any(|d| d.eq_ignore_ascii_case(desktop))
+}
+
+/// Entries that will actually start in this session.
+pub fn active<'a>(
+    map: &'a BTreeMap<String, AutostartEntry>,
+    desktop: &str,
+) -> Vec<&'a AutostartEntry> {
+    map.values().filter(|e| applies_to(e, desktop)).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    fn sample_manager(id: &str, name: &str) -> Manager {
-        Manager {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn parses_keys() {
+        let dir = std::env::temp_dir().join("sa-test");
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("foo.desktop");
+        fs::write(&f, "[Desktop Entry]\nType=Application\nName=Foo\nExec=foo --x\nX-GNOME-Autostart-enabled=false\nOnlyShowIn=GNOME;KDE;\n").unwrap();
+        let e = parse_desktop(&f).unwrap();
+        assert_eq!(e.name, "Foo");
+        assert_eq!(e.exec, "foo --x");
+        assert_eq!(e.enabled_key, Some(false));
+        assert_eq!(e.only_show_in, vec!["GNOME", "KDE"]);
+        assert!(!applies_to(&e, "GNOME")); // disabled
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
-    fn test_create() {
-        let m = StartupManager::new("StartupManager");
-        assert_eq!(m.name, "StartupManager");
-        assert_eq!(m.manager_count(), 0);
-        assert_eq!(m.event_count(), 0);
-    }
-
-    #[test]
-    fn test_add_manager() {
-        let mut m = StartupManager::new("StartupManager");
-        m.add_manager(sample_manager("a1", "Alpha")).unwrap();
-        assert_eq!(m.manager_count(), 1);
-        assert!(m.get_manager("a1").is_some());
-    }
-
-    #[test]
-    fn test_empty_name_rejected() {
-        let mut m = StartupManager::new("StartupManager");
-        assert!(m.add_manager(sample_manager("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = StartupManager::new("StartupManager");
-        m.add_manager(sample_manager("x", "One")).unwrap();
-        assert!(m.add_manager(sample_manager("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = StartupManager::new("StartupManager");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
-        };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+    fn user_overrides_system() {
+        let sys = std::env::temp_dir().join("sa-sys");
+        let usr = std::env::temp_dir().join("sa-usr/.config/autostart");
+        fs::create_dir_all(&sys).unwrap();
+        fs::create_dir_all(&usr).unwrap();
+        fs::write(sys.join("a.desktop"), "Name=SysA\nExec=sys\n").unwrap();
+        fs::write(usr.join("a.desktop"), "Name=UsrA\nExec=usr\nHidden=true\n").unwrap();
+        let dirs = vec![sys.clone(), usr.clone()];
+        let m = load(&dirs);
+        assert_eq!(m["a"].name, "UsrA");
+        assert!(m["a"].hidden);
+        fs::remove_dir_all(sys.parent().unwrap().join("sa-sys")).ok();
+        fs::remove_dir_all(std::env::temp_dir().join("sa-usr")).ok();
     }
 }
-
-/// Module extracted from the SigmaOS-system monolith.
-pub mod startup;
-
-/// Module extracted from the SigmaOS-system monolith.
-pub mod boot_manager;

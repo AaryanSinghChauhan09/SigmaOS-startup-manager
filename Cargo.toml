@@ -8,3 +8,7 @@ description = "SigmaOS startup-manager component"
 [lib]
 name = "startup_manager"
 path = "src/lib.rs"
+
+[[bin]]
+name = "SigmaOS-startup-manager"
+path = "src/main.rs"
