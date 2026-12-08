@@ -329,14 +329,35 @@ pub struct InitStageBootProfiler {
 }
 
 impl InitStageBootProfiler {
+    /// Create an empty profiler — stages start unmeasured (0 ms).
+    /// Record real measurements with [`Self::record`].
     pub fn new() -> Self {
         Self {
             stage_durations_ms: [
-                (InitBootStage::EarlyStage1, 120),
-                (InitBootStage::ServiceStage2, 450),
-                (InitBootStage::UserStage3, 300),
+                (InitBootStage::EarlyStage1, 0),
+                (InitBootStage::ServiceStage2, 0),
+                (InitBootStage::UserStage3, 0),
             ],
         }
+    }
+
+    /// Record the measured duration of a boot stage.
+    pub fn record(&mut self, stage: InitBootStage, duration_ms: u64) {
+        for (s, d) in &mut self.stage_durations_ms {
+            if *s == stage {
+                *d = duration_ms;
+                return;
+            }
+        }
+    }
+
+    /// Duration recorded for a stage (0 if never measured).
+    pub fn stage_ms(&self, stage: InitBootStage) -> u64 {
+        self.stage_durations_ms
+            .iter()
+            .find(|(s, _)| *s == stage)
+            .map(|(_, d)| *d)
+            .unwrap_or(0)
     }
 
     pub fn total_boot_time_ms(&self) -> u64 {
@@ -353,12 +374,15 @@ impl Default for InitStageBootProfiler {
 /// Alpine Linux OpenRC Parallel Dependency Graph Resolver
 pub struct OpenRcDependencyGraph {
     pub services: Vec<String>,
+    /// service -> services it depends on (must start earlier)
+    pub dependencies: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl OpenRcDependencyGraph {
     pub fn new() -> Self {
         Self {
             services: Vec::new(),
+            dependencies: std::collections::BTreeMap::new(),
         }
     }
 
@@ -366,9 +390,75 @@ impl OpenRcDependencyGraph {
         self.services.push(name.to_string());
     }
 
+    /// Declare that `service` requires `dependency` to be started first.
+    /// Unknown names are recorded too — they appear as leaf nodes.
+    pub fn add_dependency(&mut self, service: &str, dependency: &str) {
+        self.dependencies
+            .entry(service.to_string())
+            .or_default()
+            .push(dependency.to_string());
+    }
+
+    /// Batch services into parallel runlevels via Kahn's algorithm:
+    /// each returned `Vec` is a set of services with no unmet
+    /// dependencies that can start concurrently. Cyclic dependencies
+    /// are reported by leaving the cycle's members out of every batch —
+    /// callers can detect that via the returned batches not covering
+    /// `self.services`.
     pub fn resolve_parallel_runlevels(&self) -> Vec<Vec<String>> {
-        // Simplified parallel execution batching
-        vec![self.services.clone()]
+        use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+        // nodes: every known service plus any dependency name
+        let mut nodes: BTreeSet<String> = self.services.iter().cloned().collect();
+        for (svc, deps) in &self.dependencies {
+            nodes.insert(svc.clone());
+            nodes.extend(deps.iter().cloned());
+        }
+
+        // dep -> dependents adjacency, and in-degree per node
+        let mut dependents: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut in_degree: BTreeMap<String, usize> = BTreeMap::new();
+        for n in &nodes {
+            in_degree.insert(n.clone(), 0);
+        }
+        for (svc, deps) in &self.dependencies {
+            for dep in deps {
+                // dedupe edges
+                let entry = dependents.entry(dep.clone()).or_default();
+                if !entry.contains(svc) {
+                    entry.push(svc.clone());
+                    *in_degree.get_mut(svc).unwrap() += 1;
+                }
+            }
+        }
+
+        let mut ready: VecDeque<String> = in_degree
+            .iter()
+            .filter(|(_, &d)| d == 0)
+            .map(|(n, _)| n.clone())
+            .collect();
+        // deterministic order within each level
+        let mut levels = Vec::new();
+        while !ready.is_empty() {
+            let mut level: Vec<String> = ready.drain(..).collect();
+            level.sort();
+            let mut next = VecDeque::new();
+            for node in &level {
+                if let Some(deps) = dependents.get(node) {
+                    for dep in deps {
+                        if let Some(d) = in_degree.get_mut(dep) {
+                            *d -= 1;
+                            if *d == 0 {
+                                next.push_back(dep.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            levels.push(level);
+            ready = next;
+        }
+        levels
     }
 }
 
@@ -723,7 +813,12 @@ mod tests {
 
     #[test]
     fn test_init_stage_boot_profiler() {
-        let profiler = InitStageBootProfiler::new();
+        let mut profiler = InitStageBootProfiler::new();
+        assert_eq!(profiler.total_boot_time_ms(), 0);
+        profiler.record(InitBootStage::EarlyStage1, 120);
+        profiler.record(InitBootStage::ServiceStage2, 450);
+        profiler.record(InitBootStage::UserStage3, 300);
+        assert_eq!(profiler.stage_ms(InitBootStage::ServiceStage2), 450);
         assert_eq!(profiler.total_boot_time_ms(), 870);
     }
 
@@ -738,6 +833,33 @@ mod tests {
             batches[0],
             vec!["networking".to_string(), "sshd".to_string()]
         );
+    }
+
+    #[test]
+    fn test_openrc_dependency_graph_orders_levels() {
+        let mut graph = OpenRcDependencyGraph::new();
+        graph.add_service("networking");
+        graph.add_service("sshd");
+        graph.add_service("cron");
+        graph.add_dependency("sshd", "networking");
+        graph.add_dependency("cron", "sshd");
+        let batches = graph.resolve_parallel_runlevels();
+        assert_eq!(batches.len(), 3);
+        assert_eq!(batches[0], vec!["networking".to_string()]);
+        assert_eq!(batches[1], vec!["sshd".to_string()]);
+        assert_eq!(batches[2], vec!["cron".to_string()]);
+    }
+
+    #[test]
+    fn test_openrc_dependency_graph_cycle_is_excluded() {
+        let mut graph = OpenRcDependencyGraph::new();
+        graph.add_service("a");
+        graph.add_service("b");
+        graph.add_dependency("a", "b");
+        graph.add_dependency("b", "a");
+        let batches = graph.resolve_parallel_runlevels();
+        // Cycle members never reach in-degree 0 — no batches emitted.
+        assert!(batches.is_empty());
     }
 
     #[test]
