@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-startup-manager — CLI over the persistent manager store.
 //!
 //! Commands:
