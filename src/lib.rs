@@ -164,3 +164,5 @@ mod tests {
         fs::remove_dir_all(std::env::temp_dir().join("sa-usr")).ok();
     }
 }
+pub mod boot_manager;
+pub mod startup;
