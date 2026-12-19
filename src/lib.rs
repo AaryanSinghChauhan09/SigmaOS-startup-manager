@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#![forbid(unsafe_code)]
 //! SigmaOS-startup-manager — XDG autostart inventory and audit.
 //!
 //! Parses .desktop files from /etc/xdg/autostart and
