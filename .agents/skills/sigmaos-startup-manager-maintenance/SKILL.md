@@ -1,6 +1,6 @@
 ---
 name: sigmaos-startup-manager-maintenance
-description: Maintain SigmaOS-startup-manager (system): Startup manager component for SigmaOS
+description: "Maintain SigmaOS-startup-manager (system): Startup manager component for SigmaOS"
 ---
 
 # SigmaOS-startup-manager Maintenance & Parity Skill
