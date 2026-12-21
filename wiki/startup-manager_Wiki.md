@@ -1,6 +1,6 @@
 # SigmaOS-startup-manager Component Wiki
 
-Startup manager component for SigmaOS
+XDG autostart inventory and audit
 
 ## Component contract
 
