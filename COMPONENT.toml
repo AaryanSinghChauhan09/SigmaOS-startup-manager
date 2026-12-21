@@ -3,7 +3,7 @@ name = "SigmaOS-startup-manager"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Startup manager component for SigmaOS"
+description = "XDG autostart inventory and audit"
 upstream = []
 
 [contract]
