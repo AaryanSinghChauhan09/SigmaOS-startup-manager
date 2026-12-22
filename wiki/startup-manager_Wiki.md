@@ -4,7 +4,7 @@ XDG autostart inventory and audit
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `SigmaOS-startup-manager`, `sigmaos-startup-manager`
 - **Depends on:** SigmaOS-system
 - **Maturity:** Implemented
 - **Language:** rust
