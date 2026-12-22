@@ -3,7 +3,7 @@ name = "SigmaOS-startup-manager"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS startup-manager component"
+description = "XDG autostart inventory and audit"
 
 [lib]
 name = "startup_manager"
