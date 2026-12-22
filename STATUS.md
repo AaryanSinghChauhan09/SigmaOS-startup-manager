@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** Startup manager component for SigmaOS
+- **Description:** XDG autostart inventory and audit
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-startup-manager` · Version `0.1.0` · Kind `sysadmin` · Category `System Services`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

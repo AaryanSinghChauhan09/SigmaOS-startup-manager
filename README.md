@@ -1,6 +1,6 @@
 # SigmaOS-startup-manager
 
-- **Description:** Startup manager component for SigmaOS
+- **Description:** XDG autostart inventory and audit
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 4 source file(s), ~1437 non-empty LOC
 - **Tests:** `tests/` present
