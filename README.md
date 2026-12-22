@@ -4,7 +4,7 @@
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 4 source file(s), ~1437 non-empty LOC
 - **Tests:** `tests/` present
-- **Provides:** `component`
+- **Provides:** `SigmaOS-startup-manager`, `sigmaos-startup-manager`
 - **Depends on:** `SigmaOS-system`
 
 ## Next milestone
