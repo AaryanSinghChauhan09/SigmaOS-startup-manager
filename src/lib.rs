@@ -130,6 +130,9 @@ pub fn active<'a>(
     map.values().filter(|e| applies_to(e, desktop)).collect()
 }
 
+pub mod boot_manager;
+pub mod startup;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +169,3 @@ mod tests {
         fs::remove_dir_all(std::env::temp_dir().join("sa-usr")).ok();
     }
 }
-pub mod boot_manager;
-pub mod startup;
