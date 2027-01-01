@@ -1,0 +1,1 @@
+**SigmaOS-startup-manager** · [Repository](https://github.com/AaryanSinghChauhan09/SigmaOS-startup-manager) · [Issues](https://github.com/AaryanSinghChauhan09/SigmaOS-startup-manager/issues) · [SigmaOS Wiki](https://github.com/AaryanSinghChauhan09/SigmaOS/wiki)
