@@ -89,7 +89,7 @@ Section: utils
 Priority: optional
 Depends: libc6
 Description: XDG autostart inventory and audit
- XDG autostart inventory and audit
+ SigmaOS component: XDG autostart inventory and audit
 CTL
 
 PKG_DESC="$(sed -n 's/^Description: //p' "${STAGE}/DEBIAN/control" | head -1)"
