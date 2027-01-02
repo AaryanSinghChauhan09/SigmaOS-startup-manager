@@ -1,6 +1,7 @@
 ## SigmaOS-startup-manager
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-startup-manager — Development Plan
 - [Regression-matrix](Regression-matrix.md) — SigmaOS-SigmaOS-startup-manager — Regression Matrix
 - [SIGMAOS-STARTUP-MANAGER_Wiki](SIGMAOS-STARTUP-MANAGER_Wiki.md) — SigmaOS-SigmaOS-startup-manager Component Wiki
 - [startup-manager_Wiki](startup-manager_Wiki.md) — SigmaOS-startup-manager Component Wiki
